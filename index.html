@@ -3,23 +3,23 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no" />
-<title>قفز المستويات</title>
+<title>قفز المستويات v3</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230ea5e9'/%3E%3Ccircle cx='28' cy='36' r='16' fill='%23ef4444' stroke='%237f1d1d' stroke-width='3'/%3E%3Ccircle cx='47' cy='20' r='9' fill='%23facc15' stroke='%23ca8a04' stroke-width='2.5'/%3E%3C/svg%3E">
 <style>
   html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0f172a;display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif;touch-action:manipulation}
   canvas{width:100vw;height:100vh;max-width:960px;max-height:540px;border-radius:14px;box-shadow:0 12px 40px #0009;background:#38bdf8}
   #hud{position:fixed;top:12px;left:16px;right:16px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;pointer-events:none;color:#fff;font-weight:900;font-size:19px;text-shadow:-2px -2px 0 #0f172a,2px -2px 0 #0f172a,-2px 2px 0 #0f172a,2px 2px 0 #0f172a}
-  #comic{position:fixed;top:24%;left:50%;transform:translate(-50%,-50%) scale(0.8);opacity:0;transition:all .18s ease;pointer-events:none;background:#fef08a;color:#0f172a;border:4px solid #0f172a;border-radius:18px;padding:10px 20px;font-size:24px;font-weight:900;box-shadow:0 8px 0 #0f172a;z-index:20;white-space:nowrap}
+  #comic{position:fixed;top:24%;left:50%;transform:translate(-50%,-50%) scale(0.8);opacity:0;transition:all .18s ease;pointer-events:none;background:#fef08a;color:#0f172a;border:4px solid #0f172a;border-radius:18px;padding:10px 22px;font-size:26px;font-weight:900;box-shadow:0 8px 0 #0f172a;z-index:20;white-space:nowrap}
   #comic.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
-  #overlay{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;background:#020617c4;color:#fff;z-index:30;text-align:center;padding:16px}
-  #overlay h1{margin:0;font-size:36px;color:#facc15;text-shadow:0 4px 12px #000}
-  #overlay p{margin:0;font-size:18px;color:#e2e8f0}
+  #overlay{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;background:#020617b8;color:#fff;z-index:30;text-align:center;padding:16px}
+  #overlay h1{margin:0;font-size:38px;color:#facc15;text-shadow:0 4px 12px #000}
+  #overlay p{margin:0;font-size:19px;color:#e2e8f0}
   #overlay button{font-size:23px;font-weight:900;padding:12px 34px;border:0;border-radius:12px;background:#22c55e;color:#052e16;cursor:pointer}
 </style>
 </head>
 <body>
 <div id="hud">
-  <div id="lvl">المستوى: 1</div>
+  <div id="lvl">المستوى: 1 / 4</div>
   <div id="prog">العملات: 0 / 10</div>
   <div id="best">الأعلى: 0</div>
 </div>
@@ -42,21 +42,30 @@ const progEl = document.getElementById('prog');
 const bestEl = document.getElementById('best');
 const comicEl = document.getElementById('comic');
 
+const MAX_LEVEL = 4;
 const GROUND_Y = 455;
+const LEVEL_CONFIG = {
+  1: { target: 10, baseSpeed: 2.3, rampMax: 2.2, minH: 36, maxH: 62, minGap: 118, maxGap: 165 },
+  2: { target: 15, baseSpeed: 3.1, rampMax: 2.8, minH: 48, maxH: 82, minGap: 98,  maxGap: 140 },
+  3: { target: 20, baseSpeed: 4.0, rampMax: 3.4, minH: 60, maxH: 105, minGap: 82, maxGap: 120 },
+  4: { target: 25, baseSpeed: 5.0, rampMax: 4.2, minH: 74, maxH: 128, minGap: 68, maxGap: 102 }
+};
+
 let audioCtx = null;
 let level = 1;
 let levelCoins = 0;
 let totalCoins = 0;
-let best = Number(localStorage.getItem('jump_levels_best') || 0);
-let player, obstacles, coins, particles, gameOver, levelCleared, frame, speed, shake, spawnTimer, coinTimer;
+let best = Number(localStorage.getItem('jump_levels_best_v3') || 0);
+let player, obstacles, coins, particles, balloons, gameOver, levelCleared, victory, frame, speed, shake, spawnTimer, coinTimer, balloonTimer;
 
-function targetForLevel(lvl){
-  return 10 + (lvl - 1) * 5;
+function ensureAudio(){
+  if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if(audioCtx.state === 'suspended') audioCtx.resume();
 }
 
 function playCoinSound(){
   try{
-    if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    ensureAudio();
     const o = audioCtx.createOscillator(), g = audioCtx.createGain();
     o.type = 'sine'; o.frequency.setValueAtTime(880, audioCtx.currentTime);
     o.frequency.exponentialRampToValueAtTime(1360, audioCtx.currentTime + 0.09);
@@ -68,7 +77,7 @@ function playCoinSound(){
 
 function playFlapSound(){
   try{
-    if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    ensureAudio();
     const o = audioCtx.createOscillator(), g = audioCtx.createGain();
     o.type = 'triangle';
     o.frequency.setValueAtTime(340, audioCtx.currentTime);
@@ -81,7 +90,7 @@ function playFlapSound(){
 
 function playExplosionSound(){
   try{
-    if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    ensureAudio();
     const len = audioCtx.sampleRate * 0.55;
     const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
     const data = buf.getChannelData(0);
@@ -93,18 +102,51 @@ function playExplosionSound(){
   }catch(e){}
 }
 
-function speakComedy(){
-  const phrases = ['آآآه، دمّرتني!', 'أهذا عدلٌ يا قوم؟ لقد دمّرتني!'];
-  const text = phrases[Math.floor(Math.random() * phrases.length)];
+function playPopSound(){
+  try{
+    ensureAudio();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(520 + Math.random()*280, audioCtx.currentTime);
+    o.frequency.exponentialRampToValueAtTime(140, audioCtx.currentTime + 0.08);
+    g.gain.setValueAtTime(0.22, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.09);
+    o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.1);
+  }catch(e){}
+}
+
+function playApplause(){
+  try{
+    ensureAudio();
+    const burstCount = 14;
+    for(let b=0;b<burstCount;b++){
+      const delay = b * 0.14 + Math.random()*0.05;
+      const len = Math.floor(audioCtx.sampleRate * 0.12);
+      const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+      const data = buf.getChannelData(0);
+      for(let i=0;i<len;i++) data[i] = (Math.random()*2-1) * Math.pow(1 - i/len, 1.4);
+      const src = audioCtx.createBufferSource(); src.buffer = buf;
+      const bp = audioCtx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1500 + Math.random()*1200;
+      const g = audioCtx.createGain();
+      g.gain.setValueAtTime(0.001, audioCtx.currentTime + delay);
+      g.gain.linearRampToValueAtTime(0.35, audioCtx.currentTime + delay + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + delay + 0.12);
+      src.connect(bp); bp.connect(g); g.connect(audioCtx.destination);
+      src.start(audioCtx.currentTime + delay);
+    }
+  }catch(e){}
+}
+
+function speakText(text, lang = 'ar-SA', pitch = 1.25){
   comicEl.textContent = text;
   comicEl.classList.add('show');
-  setTimeout(() => comicEl.classList.remove('show'), 1800);
+  setTimeout(() => comicEl.classList.remove('show'), 2200);
   try{
     if('speechSynthesis' in window){
       window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance('آه دمرتني');
-      u.lang = 'ar-SA';
-      u.pitch = 1.25;
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = lang;
+      u.pitch = pitch;
       u.rate = 1.05;
       window.speechSynthesis.speak(u);
     }
@@ -112,40 +154,46 @@ function speakComedy(){
 }
 
 function updateHud(){
-  const need = targetForLevel(level);
-  lvlEl.textContent = 'المستوى: ' + level;
+  const need = LEVEL_CONFIG[level].target;
+  lvlEl.textContent = 'المستوى: ' + level + ' / ' + MAX_LEVEL;
   progEl.textContent = 'العملات: ' + levelCoins + ' / ' + need;
   bestEl.textContent = 'الأعلى: ' + best;
 }
 
-function startLevel(lvl, keepTotal = false){
+function startLevel(lvl, resetTotal = false){
   level = lvl;
   levelCoins = 0;
-  if(!keepTotal) totalCoins = 0;
+  if(resetTotal) totalCoins = 0;
   player = { x: 150, y: GROUND_Y - 23, r: 23, vy: 0, alive: true };
   obstacles = [];
   coins = [];
   particles = [];
+  balloons = [];
   frame = 0;
-  spawnTimer = 55;
+  spawnTimer = 60;
   coinTimer = 30;
+  balloonTimer = 0;
   shake = 0;
   gameOver = false;
   levelCleared = false;
+  victory = false;
   overlay.style.display = 'none';
   updateHud();
 }
 
 function handleOverlayBtn(){
-  if(levelCleared){
-    startLevel(level + 1, true);
+  if(victory){
+    startLevel(1, true);
+  } else if(levelCleared){
+    startLevel(level + 1, false);
   } else {
-    startLevel(1, false);
+    // إعادة نفس المستوى الذي خسرت فيه
+    startLevel(level, false);
   }
 }
 
 function flap(){
-  if(gameOver || levelCleared || !player.alive) return;
+  if(gameOver || levelCleared || victory || !player.alive) return;
   player.vy = -9.6;
   playFlapSound();
   for(let i=0;i<5;i++){
@@ -159,9 +207,24 @@ function flap(){
 
 addEventListener('keydown', e => {
   if(e.code === 'Space' || e.code === 'ArrowUp'){ e.preventDefault(); flap(); }
-  if((gameOver || levelCleared) && e.code === 'Enter') handleOverlayBtn();
+  if((gameOver || levelCleared || victory) && e.code === 'Enter') handleOverlayBtn();
 });
-canvas.addEventListener('pointerdown', flap);
+canvas.addEventListener('pointerdown', e => {
+  if(victory){
+    const rect = canvas.getBoundingClientRect();
+    const px = (e.clientX - rect.left) * (canvas.width / rect.width);
+    const py = (e.clientY - rect.top) * (canvas.height / rect.height);
+    for(let i=balloons.length-1;i>=0;i--){
+      const b = balloons[i];
+      if(Math.hypot(px - b.x, py - b.y) < b.r + 12){
+        popBalloon(b);
+        balloons.splice(i,1);
+        return;
+      }
+    }
+  }
+  flap();
+});
 
 function spawnExplosion(x, y){
   for(let i=0;i<32;i++){
@@ -174,25 +237,64 @@ function spawnExplosion(x, y){
   }
 }
 
+function popBalloon(b){
+  playPopSound();
+  for(let i=0;i<18;i++){
+    const ang = Math.random() * Math.PI * 2;
+    const spd = 2 + Math.random() * 6;
+    particles.push({
+      x: b.x, y: b.y,
+      vx: Math.cos(ang)*spd, vy: Math.sin(ang)*spd,
+      life: 22 + Math.random()*14, color: b.color
+    });
+  }
+}
+
 function triggerFail(text, isHit){
-  if(gameOver || levelCleared) return;
+  if(gameOver || levelCleared || victory) return;
   gameOver = true;
   player.alive = false;
   shake = isHit ? 22 : 12;
   playExplosionSound();
   spawnExplosion(player.x, player.y);
-  if(isHit) speakComedy();
+  if(isHit) speakText('آآآه، دمّرتني!', 'ar-SA', 1.25);
   reasonEl.textContent = text;
   finalScoreEl.textContent = 'المستوى ' + level + ' — إجمالي العملات: ' + totalCoins;
-  retryBtn.textContent = 'Retry (المستوى 1)';
-  setTimeout(() => { overlay.style.display = 'flex'; }, isHit ? 650 : 380);
+  retryBtn.textContent = 'إعادة المستوى ' + level;
+  setTimeout(() => { overlay.style.display = 'flex'; }, isHit ? 700 : 420);
+}
+
+function triggerVictory(){
+  victory = true;
+  player.alive = false;
+  playApplause();
+  speakText('هيييييه!', 'ar-SA', 1.45);
+  const colors = ['#ef4444','#facc15','#22c55e','#3b82f6','#ec4899','#a855f7'];
+  for(let i=0;i<24;i++){
+    balloons.push({
+      x: 80 + Math.random() * (canvas.width - 160),
+      y: canvas.height + 30 + Math.random() * 260,
+      r: 22 + Math.random() * 14,
+      vy: -(1.8 + Math.random() * 2.2),
+      popAt: 110 + Math.random() * 210,
+      color: colors[i % colors.length]
+    });
+  }
+  reasonEl.textContent = 'مبروك! أنهيت المستويات الأربعة 🎉';
+  finalScoreEl.textContent = 'إجمالي العملات: ' + totalCoins + ' (اضغط على البلالين لتفرقعها)';
+  retryBtn.textContent = 'العب من جديد';
+  setTimeout(() => { overlay.style.display = 'flex'; }, 1300);
 }
 
 function triggerLevelClear(){
-  if(levelCleared || gameOver) return;
+  if(levelCleared || gameOver || victory) return;
+  if(level >= MAX_LEVEL){
+    triggerVictory();
+    return;
+  }
   levelCleared = true;
   reasonEl.textContent = 'أحسنت! اجتزت المستوى ' + level;
-  finalScoreEl.textContent = 'المستوى القادم يحتاج ' + targetForLevel(level + 1) + ' عملات';
+  finalScoreEl.textContent = 'المستوى ' + (level + 1) + ' يحتاج ' + LEVEL_CONFIG[level + 1].target + ' عملات';
   retryBtn.textContent = 'المستوى ' + (level + 1);
   overlay.style.display = 'flex';
 }
@@ -229,46 +331,43 @@ function loop(){
   // سحب
   ctx.fillStyle = '#ffffffb8';
   for(let i=0;i<4;i++){
-    const cx = ((i*290 - frame*(1.1 + level*0.22)) % (canvas.width + 180) + (canvas.width + 180)) % (canvas.width + 180) - 90;
+    const cx = ((i*290 - frame*(1.0 + level*0.35)) % (canvas.width + 180) + (canvas.width + 180)) % (canvas.width + 180) - 90;
     ctx.beginPath(); ctx.arc(cx, 95 + (i%2)*40, 32, 0, Math.PI*2); ctx.arc(cx+26, 98 + (i%2)*40, 24, 0, Math.PI*2); ctx.fill();
   }
 
-  // أرضية
+  // أرضية فقط
   ctx.fillStyle = '#15803d';
   ctx.fillRect(0, GROUND_Y, canvas.width, canvas.height - GROUND_Y);
   ctx.fillStyle = '#166534';
   ctx.fillRect(0, GROUND_Y, canvas.width, 10);
 
-  if(!gameOver && !levelCleared){
-    // بداية بطيئة ثم تسارع تدريجي
-    const baseSpeed = 2.6 + (level - 1) * 0.6;
-    const ramp = Math.min(4.8, frame / 380);
-    speed = baseSpeed + ramp;
+  const cfg = LEVEL_CONFIG[level];
 
-    // جاذبية ووقوف طبيعي على الأرض لو بطل تكتكة
+  if(!gameOver && !levelCleared && !victory){
+    const ramp = Math.min(cfg.rampMax, frame / 320);
+    speed = cfg.baseSpeed + ramp;
+
     player.vy += 0.52;
     player.y += player.vy;
-
     if(player.y - player.r < 0){ player.y = player.r; player.vy = 0; }
     if(player.y + player.r >= GROUND_Y){
       player.y = GROUND_Y - player.r;
       player.vy = 0;
     }
 
-    // عوائق على الأرض فقط
     spawnTimer--;
     if(spawnTimer <= 0){
-      const h = 42 + Math.random() * (42 + Math.min(35, level * 6));
-      const w = 36 + Math.random() * 20;
+      const h = cfg.minH + Math.random() * (cfg.maxH - cfg.minH);
+      const w = 36 + Math.random() * 22;
       obstacles.push({ x: canvas.width + 30, y: GROUND_Y - h, w, h });
-      spawnTimer = Math.max(68, Math.round(125 - level * 6 - ramp * 4));
+      const gapFrames = cfg.minGap + Math.random() * (cfg.maxGap - cfg.minGap);
+      spawnTimer = Math.max(46, Math.round(gapFrames - ramp * 6));
     }
 
-    // عملات في الهوا وفوق العوائق
     coinTimer--;
     if(coinTimer <= 0){
-      coins.push({ x: canvas.width + 30, y: 170 + Math.random() * (GROUND_Y - 245), r: 16 });
-      coinTimer = 48;
+      coins.push({ x: canvas.width + 30, y: 165 + Math.random() * (GROUND_Y - 245), r: 16 });
+      coinTimer = 46;
     }
 
     for(let i=obstacles.length-1;i>=0;i--){
@@ -287,11 +386,11 @@ function loop(){
       if(player.alive && (dx*dx + dy*dy) < (player.r + cn.r)*(player.r + cn.r)){
         levelCoins++;
         totalCoins++;
-        if(totalCoins > best){ best = totalCoins; localStorage.setItem('jump_levels_best', best); }
+        if(totalCoins > best){ best = totalCoins; localStorage.setItem('jump_levels_best_v3', best); }
         playCoinSound();
         updateHud();
         coins.splice(i,1);
-        if(levelCoins >= targetForLevel(level)){
+        if(levelCoins >= cfg.target){
           triggerLevelClear();
           break;
         }
@@ -301,7 +400,7 @@ function loop(){
     }
   }
 
-  // رسم عوائق الأرض
+  // عوائق الأرض فقط
   obstacles.forEach(o => {
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(o.x, o.y, o.w, o.h);
@@ -309,14 +408,14 @@ function loop(){
     ctx.fillRect(o.x, o.y, o.w, 11);
   });
 
-  // رسم العملات
+  // عملات
   coins.forEach(cn => {
     ctx.fillStyle = '#facc15';
     ctx.beginPath(); ctx.arc(cn.x, cn.y, cn.r, 0, Math.PI*2); ctx.fill();
     ctx.lineWidth = 3; ctx.strokeStyle = '#ca8a04'; ctx.stroke();
   });
 
-  // رسم اللاعب
+  // لاعب
   if(player.alive){
     ctx.fillStyle = '#ef4444';
     ctx.beginPath(); ctx.arc(player.x, player.y, player.r, 0, Math.PI*2); ctx.fill();
@@ -325,6 +424,37 @@ function loop(){
     ctx.beginPath(); ctx.arc(player.x+7, player.y-4, 5, 0, Math.PI*2); ctx.arc(player.x+16, player.y-4, 5, 0, Math.PI*2); ctx.fill();
     ctx.fillStyle = '#0f172a';
     ctx.beginPath(); ctx.arc(player.x+8.5, player.y-4, 2.3, 0, Math.PI*2); ctx.arc(player.x+17.5, player.y-4, 2.3, 0, Math.PI*2); ctx.fill();
+  }
+
+  // بلالين الاحتفال وتفقيعها تلقائياً
+  if(victory){
+    balloonTimer++;
+    if(balloonTimer % 28 === 0 && balloons.length < 30){
+      const colors = ['#ef4444','#facc15','#22c55e','#3b82f6','#ec4899','#a855f7'];
+      balloons.push({
+        x: 60 + Math.random() * (canvas.width - 120),
+        y: canvas.height + 30,
+        r: 22 + Math.random() * 14,
+        vy: -(1.9 + Math.random() * 2.1),
+        popAt: 95 + Math.random() * 160,
+        color: colors[Math.floor(Math.random() * colors.length)]
+      });
+    }
+    for(let i=balloons.length-1;i>=0;i--){
+      const b = balloons[i];
+      b.y += b.vy;
+      b.x += Math.sin(frame * 0.05 + i) * 0.8;
+      b.popAt--;
+      ctx.strokeStyle = '#ffffffcc';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(b.x, b.y + b.r); ctx.lineTo(b.x, b.y + b.r + 34); ctx.stroke();
+      ctx.fillStyle = b.color;
+      ctx.beginPath(); ctx.ellipse(b.x, b.y, b.r * 0.85, b.r, 0, 0, Math.PI * 2); ctx.fill();
+      if(b.popAt <= 0 || b.y < -60){
+        if(b.popAt <= 0) popBalloon(b);
+        balloons.splice(i,1);
+      }
+    }
   }
 
   // شرار
@@ -340,7 +470,7 @@ function loop(){
   requestAnimationFrame(loop);
 }
 
-startLevel(1, false);
+startLevel(1, true);
 loop();
 </script>
 </body>
